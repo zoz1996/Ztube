@@ -1,0 +1,62 @@
+name: Build signed Ztube APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and align APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          ln -s "$ANDROID_HOME/platforms/android-35/android.jar" android.jar
+          ln -s "$ANDROID_HOME/build-tools/35.0.0" android-15
+          bash dependencies.sh
+          # Stop before the local development key generation block.
+          sed '/^if \[ ! -e local\.jks /,$d' build.sh > "$RUNNER_TEMP/compile.sh"
+          bash "$RUNNER_TEMP/compile.sh"
+          test -s aligned.apk
+      - name: Sign and verify original certificate
+        shell: bash
+        env:
+          SIGNING_DATA: ${{ secrets.ZTUBE_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          python3 - "$keydir" <<'PY'
+          import base64, os, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          data = os.environ.pop("SIGNING_DATA", "").replace("\r", "")
+          header, start, block = data.partition("-----BEGIN KEYSTORE BASE64-----")
+          encoded, end, _ = block.partition("-----END KEYSTORE BASE64-----")
+          fields = dict(line.split(": ", 1) for line in header.splitlines() if ": " in line)
+          if not (start and end and fields.get("Password") and fields.get("Alias") == "laqta"):
+              sys.exit("Check ZTUBE_SIGNING: paste the entire signing backup.")
+          (out / "key.jks").write_bytes(base64.b64decode("".join(encoded.split()), validate=True))
+          (out / "pass").write_text(fields["Password"] + "\n")
+          PY
+          unset SIGNING_DATA
+          android-15/apksigner sign --ks "$keydir/key.jks" --ks-key-alias laqta --ks-pass "file:$keydir/pass" --out Ztube.apk aligned.apk
+          android-15/apksigner verify --print-certs Ztube.apk > "$keydir/cert"
+          grep -Fxq 'Signer #1 certificate SHA-256 digest: 50c3b1ab52e9bf902e55649cda376c6bc92aa96bd1db32e88bd2f39dfb30065b' "$keydir/cert"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ztube-APK
+          path: Ztube.apk
+          if-no-files-found: error
