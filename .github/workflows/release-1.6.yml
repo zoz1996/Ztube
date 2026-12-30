@@ -1,0 +1,30 @@
+name: Publish Ztube 1.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.6.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish the signed 1.6 APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/18256471524/zip" > signed.zip
+          echo 'a575ca747c0569dcb6cd6e0d20fcf961b7cd41c42e20496e1cf71a8eaaa8c14f  signed.zip' | sha256sum -c -
+          unzip -p signed.zip Ztube.apk > Ztube-1.6.apk
+          if ! gh release view v1.6 >/dev/null 2>&1; then
+            gh release create v1.6 Ztube-1.6.apk --target 9a390e4950701ee53684c73f114b924e1d3f1e92 --title 'Ztube 1.6' --notes 'تطبيق أندرويد عربي لتحميل الفيديو والصوت وتشغيل الصوتيات. لأجهزة Android 10 وأحدث بمعمارية arm64-v8a. إعداد وتصميم زيد خالد الصفار.'
+          fi
+          curl -fsSL --retry 4 --retry-all-errors "https://github.com/$GH_REPO/releases/download/v1.6/Ztube-1.6.apk" -o public.apk
+          cmp Ztube-1.6.apk public.apk
