@@ -1,0 +1,26 @@
+# Local signing credentials
+password
+password.*
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env*
+local.properties
+keystore.properties
+
+# Android tools and build outputs
+android-15/
+*.jar
+*.aar
+classes/
+dex/
+lib/
+*.apk
+*.idsig
+assets/*.links
+assets/*.so
+assets/yt-dlp
+*.class
+__pycache__/
